@@ -14,6 +14,7 @@
   <link rel="icon" type="image/svg+xml" href="icone.svg">
   <link rel="apple-touch-icon" href="icone-180.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
   <style>
 :root {
@@ -422,11 +423,22 @@ function seletorMes(id, valor, extras) {
 }
 
 let pendentes = 0;
+/* Leituras ficam guardadas por 1 minuto (trocar de tela e voltar não vai ao servidor de novo).
+   Qualquer gravação (função fora desta lista) apaga tudo, então nada fica desatualizado aqui. */
+const LEITURAS = new Set(['api_inicial', 'api_painel', 'api_lancamentos', 'api_holerites', 'api_importacoesRecentes', 'api_config', 'api_dividas']);
+const CACHE_MS = 60000;
+const cacheApi = new Map();
+function guardar(nome, args, r) { cacheApi.set(nome + JSON.stringify(args), { r, t: Date.now() }); }
 function api(nome, ...args) {
+  const leitura = LEITURAS.has(nome), chave = nome + JSON.stringify(args);
+  if (leitura) {
+    const c = cacheApi.get(chave);
+    if (c && Date.now() - c.t < CACHE_MS) return Promise.resolve(c.r);
+  } else cacheApi.clear();
   pendentes++; $('#carregando').hidden = false;
   return new Promise((ok, falha) => {
     google.script.run
-      .withSuccessHandler(r => { fim(); ok(r); })
+      .withSuccessHandler(r => { fim(); if (leitura) guardar(nome, args, r); else cacheApi.clear(); ok(r); })
       .withFailureHandler(e => { fim(); toast(e && e.message ? e.message : String(e), true); falha(e); })[nome](...args);
   });
   function fim() { if (--pendentes <= 0) { pendentes = 0; $('#carregando').hidden = true; } }
@@ -449,10 +461,12 @@ function lerTexto(arquivo) {
 function lerBase64(arquivo) {
   return new Promise(ok => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(',')[1]); r.readAsDataURL(arquivo); });
 }
+/* Também traz o painel do mês escolhido na mesma ida ao servidor (fica no cache para a tela Painel). */
 async function recarregarBase() {
-  const b = await api('api_inicial');
+  const b = await api('api_inicial', E.comp || 'atual');
   Object.assign(E, { cats: b.categorias, comps: b.competencias, atual: b.atual, formas: b.formas, hoje: b.hoje });
   if (!E.comp) E.comp = b.atual;
+  if (b.painel) guardar('api_painel', [b.painelComp], b.painel);
 }
 
 /* ---------- navegação ---------- */
@@ -934,7 +948,7 @@ async function telaConfig(el) {
       .map(([k, r]) => '<button data-aba="' + k + '" class="' + (E.abaCfg === k ? 'on' : '') + '">' + r + '</button>').join('') + '</div><div id="c-corpo"></div>';
   $$('.abas button', el).forEach(b => b.onclick = () => { E.abaCfg = b.dataset.aba; telaConfig(el); });
   const corpo = $('#c-corpo', el);
-  const recarregar = async () => { await recarregarBase(); telaConfig(el); };
+  const recarregar = async () => { await Promise.all([recarregarBase(), api('api_config')]); telaConfig(el); };   // as duas leituras em paralelo
 
   if (E.abaCfg === 'regras') {
     corpo.innerHTML = '<p class="sub">Se a descrição da fatura contém o texto, o lançamento recebe a categoria. Regras mais longas têm prioridade.</p>' +
