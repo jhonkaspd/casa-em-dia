@@ -749,6 +749,8 @@ function revisarHolerite(el, h) {
     '<td><input class="inp dir" data-v inputmode="decimal" value="' + (i.valor_centavos ? semRS(i.valor_centavos) : '') + '"></td>' +
     '<td><button class="btn" data-x aria-label="Remover" style="height:38px;padding:0 12px">×</button></td></tr>';
   box.innerHTML = (h.alertas || []).map(a => '<div class="aviso" style="margin-bottom:8px">' + esc(a) + '</div>').join('') +
+    (h.texto ? '<details class="card" style="margin-bottom:12px"><summary>Ver o texto lido do PDF</summary>' +
+      '<pre style="white-space:pre-wrap;font-size:12px;max-height:320px;overflow:auto;margin:10px 0 0">' + esc(h.texto) + '</pre></details>' : '') +
     '<section class="card"><h2>Conferir holerite</h2><div class="linha-campos">' +
     '<label class="campo">Competência<input type="month" id="h-comp" value="' + esc(h.competencia || '') + '"></label>' +
     '<label class="campo">Data do pagamento<input type="date" id="h-data" value="' + esc(h.data_pagamento || E.hoje) + '"></label></div>' +
