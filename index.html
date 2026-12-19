@@ -751,7 +751,7 @@ function revisarHolerite(el, h) {
   box.innerHTML = (h.alertas || []).map(a => '<div class="aviso" style="margin-bottom:8px">' + esc(a) + '</div>').join('') +
     '<section class="card"><h2>Conferir holerite</h2><div class="linha-campos">' +
     '<label class="campo">Competência<input type="month" id="h-comp" value="' + esc(h.competencia || '') + '"></label>' +
-    '<label class="campo">Data do pagamento<input type="date" id="h-data" value="' + E.hoje + '"></label></div>' +
+    '<label class="campo">Data do pagamento<input type="date" id="h-data" value="' + esc(h.data_pagamento || E.hoje) + '"></label></div>' +
     '<div class="rolagem" style="margin-top:16px"><table class="t itens"><thead><tr><th style="width:52%">Rubrica</th><th style="width:18%">Tipo</th><th class="dir" style="width:22%">Valor</th><th></th></tr></thead>' +
     '<tbody id="h-itens">' + h.itens.map(linhaItem).join('') + '</tbody></table></div>' +
     '<button class="btn" id="h-add" style="margin-top:10px">+ Adicionar item</button>' +

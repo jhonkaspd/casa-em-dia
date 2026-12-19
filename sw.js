@@ -1,5 +1,5 @@
-// Casa em Dia — service worker (versão 75f676c049). Só guarda as telas; os dados vêm sempre da API.
-const CACHE = 'casaemdia-75f676c049';
+// Casa em Dia — service worker (versão 38aacb7368). Só guarda as telas; os dados vêm sempre da API.
+const CACHE = 'casaemdia-38aacb7368';
 const ARQS = ['./', 'index.html', 'manifest.webmanifest', 'icone.svg', 'icone-180.png', 'icone-192.png', 'icone-512.png'];
 self.addEventListener('install', e => { self.skipWaiting();
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(ARQS.map(u => new Request(u, { cache: 'reload' }))))); });
