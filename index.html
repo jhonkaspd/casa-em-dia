@@ -131,9 +131,16 @@ table.t { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 
   padding: 14px 18px; display: flex; gap: 12px; flex-wrap: wrap; justify-content: space-between; align-items: center;
   box-shadow: 0 -6px 18px rgba(23,33,29,.08); }
 
+/* Imposto de Renda: marca na lista e painel sobreposto */
+button.tag { border: 0; cursor: pointer; font: inherit; font-size: 12px; }
+.ir-link { background: none; border: 0; color: var(--verde); font-size: 12px; cursor: pointer; padding: 2px 4px; font-weight: 600; }
+.sobreposto { position: fixed; inset: 0; background: rgba(23,33,29,.45); display: flex; align-items: center; justify-content: center;
+  z-index: 55; padding: 16px; }
+.sobreposto > .card { width: 100%; max-width: 540px; max-height: 92vh; overflow: auto; display: flex; flex-direction: column; gap: 14px; }
+
 /* feedback */
 .toast { position: fixed; left: 50%; bottom: 28px; transform: translateX(-50%); background: var(--tinta); color: #FFF;
-  padding: 12px 18px; border-radius: 12px; font-size: 14px; opacity: 0; pointer-events: none; transition: opacity .2s; z-index: 50; max-width: 90vw; }
+  padding: 12px 18px; border-radius: 12px; font-size: 14px; opacity: 0; pointer-events: none; transition: opacity .2s; z-index: 58; max-width: 90vw; }
 .toast.on { opacity: 1; } .toast.erro { background: var(--laranja); }
 .carregando { position: fixed; top: 0; left: 0; right: 0; height: 3px; z-index: 60; overflow: hidden; }
 .carregando span { display: block; height: 3px; width: 40%; background: var(--verde); animation: corre 1s infinite linear; }
@@ -384,6 +391,7 @@ table.t { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 
    ==================================================================== */
 const MESES = ['Janeiro','Fevereiro','Março','Abril','Maio','Junho','Julho','Agosto','Setembro','Outubro','Novembro','Dezembro'];
 const SEM_CAT = 'Sem categoria';
+const FILTRO_IR = 'Dedutível (IR)';   // igual ao do servidor (Config.js)
 const E = { cats: [], comps: [], atual: '', formas: [], hoje: '', comp: '', tela: 'painel',
             filtro: 'Todos', busca: '', aba: 'fatura', abaCfg: 'regras', tipoNovo: 'despesa' };
 
@@ -427,7 +435,7 @@ function seletorMes(id, valor, extras) {
 let pendentes = 0;
 /* Leituras ficam guardadas por 1 minuto (trocar de tela e voltar não vai ao servidor de novo).
    Qualquer gravação (função fora desta lista) apaga tudo, então nada fica desatualizado aqui. */
-const LEITURAS = new Set(['api_inicial', 'api_painel', 'api_lancamentos', 'api_holerites', 'api_importacoesRecentes', 'api_config', 'api_dividas']);
+const LEITURAS = new Set(['api_inicial', 'api_painel', 'api_lancamentos', 'api_holerites', 'api_importacoesRecentes', 'api_config', 'api_dividas', 'api_irCadastros']);
 const CACHE_MS = 60000;
 const cacheApi = new Map();
 function guardar(nome, args, r) { cacheApi.set(nome + JSON.stringify(args), { r, t: Date.now() }); }
@@ -568,7 +576,7 @@ function tabelaSimples(lista) {
    LANÇAMENTOS
    ==================================================================== */
 async function telaLancamentos(el) {
-  const filtros = ['Todos', 'Cartão', 'Parcelados', 'Holerite', 'Manual', 'Despesa fixa', 'Dívida', SEM_CAT];
+  const filtros = ['Todos', 'Cartão', 'Parcelados', 'Holerite', 'Manual', 'Despesa fixa', 'Dívida', SEM_CAT, FILTRO_IR];
   el.innerHTML = '<div class="cab"><h1>Lançamentos</h1><div class="acoes">' + seletorMes('l-mes', E.comp) + '</div></div>' +
     '<input class="inp" id="l-busca" type="search" placeholder="Buscar estabelecimento ou valor" value="' + esc(E.busca) + '">' +
     '<div class="chips" id="l-filtros">' + filtros.map(f => '<button class="chip-btn' + (f === E.filtro ? ' on' : '') + '" data-f="' + f + '">' + f + '</button>').join('') + '</div>' +
@@ -586,6 +594,8 @@ async function carregarLista(el) {
   corpo.innerHTML =
     (d.pendentes ? '<div class="aviso cab" style="align-items:center"><span>' + d.pendentes + ' despesa(s) sem categoria.</span>' +
       '<button class="btn primario" id="l-regras">Categorizar automaticamente</button></div>' : '') +
+    (E.filtro === FILTRO_IR ? '<div class="aviso info" style="margin-top:14px">Despesas marcadas como dedutíveis e sugestões (<b>IR?</b>) por termos como clínica, odonto e escola. ' +
+      'Toque na etiqueta para confirmar, dizer para quem foi e o prestador, ou marcar como não dedutível.</div>' : '') +
     (d.parcelados ? '<section class="kpis" style="margin-top:14px" aria-label="Compras parceladas no cartão">' +
       kpi('Parcelas neste mês', brl(d.parcelados.doMes), d.parcelados.compras + ' compra(s) parcelada(s)', 'laranja') +
       kpi('Ainda falta pagar', brl(d.parcelados.falta), 'Parcelas dos próximos meses, sem juros') +
@@ -597,7 +607,8 @@ async function carregarLista(el) {
       '<th class="dir" style="width:14%">Valor</th><th style="width:8%">Excluir</th></tr></thead><tbody>' +
       d.lista.map(l => '<tr data-id="' + l.id + '"><td class="c-data num">' + ddmm(l.data) + '</td><td class="c-desc">' + esc(l.descricao) + parcelaTxt(l) +
           (d.parcelados ? ' <span class="tag' + (l.parcela_total - l.parcela_atual ? ' neutra' : '') + '">' +
-            (l.parcela_total - l.parcela_atual ? 'faltam ' + (l.parcela_total - l.parcela_atual) : 'última') + '</span>' : '') + '</td>' +
+            (l.parcela_total - l.parcela_atual ? 'faltam ' + (l.parcela_total - l.parcela_atual) : 'última') + '</span>' : '') +
+          marcaIr(l, d.pessoasIr) + '</td>' +
         '<td class="c-cat"><select data-cat class="' + (l.categoria || l.tipo === 'receita' ? '' : 'pendente') + '" aria-label="Categoria">' + opcoesCat(l.tipo, l.categoria) + '</select>' +
           '<div data-regra hidden style="margin-top:6px"><input class="inp" data-padrao value="' + esc(l.padrao || '') + '" aria-label="Texto da regra" title="Compras que contêm este texto recebem esta categoria" style="height:32px;font-size:12px"></div></td>' +
         '<td class="c-origem sub">' + esc(l.origemRotulo) + '</td><td class="c-valor dir">' + valorCelula(l) + '</td>' +
@@ -631,6 +642,16 @@ async function carregarLista(el) {
   };
   $$('tr[data-id]', corpo).forEach(tr => {
     const id = tr.dataset.id;
+    const bIr = $('[data-ir]', tr);
+    if (bIr) bIr.onclick = async () => {
+      const l = d.lista.find(x => x.id === id);
+      const r = await painelIr({ descricao: l.descricao, valor: l.valor_centavos, tipo: l.ir_tipo, prestador_id: l.ir_prestador_id,
+        pessoa_id: l.ir_pessoa_id, sugerido: l.ir_sugerido, parecidos: true });
+      if (!r) return;
+      const x = await api('api_marcarDeducao', [id], r.d, r.parecidos, r.lembrar);
+      toast(r.d.tipo === 'nao' ? 'Marcado como não dedutível.' : 'Marcado para o IR' + (x.parecidos ? ', e mais ' + x.parecidos + ' compra(s) parecida(s).' : '.'));
+      carregarLista(el);
+    };
     $('[data-cat]', tr).onchange = e => { mud[id] = e.target.value; e.target.classList.toggle('pendente', !e.target.value); $('[data-regra]', tr).hidden = !e.target.value; atualizarBarra(); };
     $('[data-exc]', tr).onchange = e => { e.target.checked ? exc.add(id) : exc.delete(id); tr.classList.toggle('apagada', e.target.checked); atualizarBarra(); };
   });
@@ -998,7 +1019,7 @@ async function telaConfig(el) {
   el.innerHTML = '<div class="vazio">Carregando…</div>';
   const c = await api('api_config');
   el.innerHTML = '<h1>Categorias e regras</h1><div class="abas">' +
-    [['regras', 'Regras automáticas'], ['categorias', 'Categorias'], ['fixas', 'Despesas fixas']]
+    [['regras', 'Regras automáticas'], ['categorias', 'Categorias'], ['fixas', 'Despesas fixas'], ['ir', 'Imposto de Renda']]
       .map(([k, r]) => '<button data-aba="' + k + '" class="' + (E.abaCfg === k ? 'on' : '') + '">' + r + '</button>').join('') + '</div><div id="c-corpo"></div>';
   $$('.abas button', el).forEach(b => b.onclick = () => { E.abaCfg = b.dataset.aba; telaConfig(el); });
   const corpo = $('#c-corpo', el);
@@ -1026,12 +1047,184 @@ async function telaConfig(el) {
     const total = c.fixas.reduce((s, f) => s + f.valor_centavos, 0);
     corpo.innerHTML = '<p class="sub">Criadas pelo “Repetir todo mês” no lançamento manual. No Painel, o botão “Lançar despesas fixas” gera as do mês.</p>' +
       (c.fixas.length ? '<section class="card"><table class="t"><thead><tr><th>Descrição</th><th>Dia</th><th>Categoria</th><th class="dir">Valor</th><th></th></tr></thead><tbody>' +
-        c.fixas.map(f => '<tr><td>' + esc(f.descricao) + '</td><td class="num">' + f.dia + '</td><td>' + esc(f.categoria) + '</td><td class="dir num">' + brl(f.valor_centavos) + '</td>' +
+        c.fixas.map(f => '<tr data-fixa="' + f.id + '"><td>' + esc(f.descricao) + marcaIr(Object.assign({ tipo: 'despesa' }, f)) + '</td><td class="num">' + f.dia + '</td><td>' + esc(f.categoria) + '</td><td class="dir num">' + brl(f.valor_centavos) + '</td>' +
           '<td class="dir"><button class="btn" data-enc="' + f.id + '" style="height:36px">Encerrar</button></td></tr>').join('') +
         '</tbody><tfoot><tr><td colspan="3">Total mensal</td><td class="dir num">' + brl(total) + '</td><td></td></tr></tfoot></table></section>'
         : '<div class="vazio">Nenhuma despesa fixa ativa.</div>');
     $$('[data-enc]', corpo).forEach(b => b.onclick = async () => { await api('api_encerrarFixa', b.dataset.enc); toast('Despesa fixa encerrada.'); recarregar(); });
+    $$('[data-fixa]', corpo).forEach(tr => {
+      const f = c.fixas.find(x => x.id === tr.dataset.fixa);
+      $('[data-ir]', tr).onclick = async () => {
+        const r = await painelIr({ descricao: f.descricao, valor: f.valor_centavos, tipo: f.ir_tipo, prestador_id: f.ir_prestador_id, pessoa_id: f.ir_pessoa_id, sugerido: f.ir_sugerido, parecidos: false });
+        if (!r) return;
+        await api('api_marcarDeducaoFixa', f.id, r.d);
+        toast(r.d.tipo === 'nao' ? 'Marcada como não dedutível.' : 'Marcada para o IR: os próximos meses já saem marcados.'); recarregar();
+      };
+    });
   }
+  if (E.abaCfg === 'ir') abaIrCadastros(corpo, () => telaConfig(el));
+}
+
+/* ====================================================================
+   IMPOSTO DE RENDA — marcar despesas dedutíveis (etapa 1)
+   ==================================================================== */
+const IR_ROT = { saude: 'Saúde', educacao: 'Educação' };
+const IR_DICA = {
+  saude: 'Entram consultas, exames, dentista, psicólogo, fisioterapia, hospital e plano de saúde. Farmácia, óculos e academia não entram.',
+  educacao: 'Entram escola regular (infantil, fundamental, médio), graduação e pós (especialização, MBA). Material, uniforme, idiomas e transporte não entram. Há limite anual por pessoa.',
+};
+
+/** Etiqueta de IR na lista: marcada, sugerida ("IR?") ou só o link para marcar. */
+function marcaIr(l, nomes) {
+  if (l.tipo !== 'despesa') return '';
+  if (IR_ROT[l.ir_tipo]) return ' <button class="tag" data-ir title="Dedutível no Imposto de Renda">IR · ' + IR_ROT[l.ir_tipo] +
+    (nomes && nomes[l.ir_pessoa_id] ? ' · ' + esc(nomes[l.ir_pessoa_id]) : '') + '</button>';
+  if (l.ir_sugerido) return ' <button class="tag alerta" data-ir title="Pode ser dedutível: confira">IR? ' + IR_ROT[l.ir_sugerido] + '</button>';
+  return ' <button class="ir-link" data-ir title="Marcar como dedutível no Imposto de Renda">+ IR</button>';
+}
+
+/**
+ * Painel para marcar a dedução. o = {descricao, valor, tipo, prestador_id, pessoa_id, sugerido, parecidos}.
+ * Devolve {d: {tipo, pessoa_id, prestador_id}, parecidos, lembrar} ou null (cancelado).
+ * Pessoa e prestador novos são criados aqui mesmo, sem sair da tela.
+ */
+async function painelIr(o) {
+  const cad = await api('api_irCadastros');
+  return new Promise(fim => {
+    const ov = document.createElement('div'); ov.className = 'sobreposto';
+    const opt = (v, r, sel) => '<option value="' + esc(v) + '"' + (v === sel ? ' selected' : '') + '>' + esc(r) + '</option>';
+    const titular = cad.pessoas.find(p => p.papel === 'titular');
+    const tipoIni = IR_ROT[o.tipo] ? o.tipo : o.tipo === 'nao' ? 'nao' : (o.sugerido || 'saude');
+    const nomeLimpo = String(o.descricao || '').replace(/\s*-?\s*(parcela\s*)?\d{1,2}\s*\/\s*\d{1,2}\s*$/i, '').replace(/^(PG|PAG|MP|PP|EC)\s?\*\s?/i, '').trim();
+    ov.innerHTML = '<section class="card" role="dialog" aria-modal="true" aria-label="Dedução no Imposto de Renda">' +
+      '<div><h2 style="margin:0 0 4px">Imposto de Renda</h2><div class="sub">' + esc(o.descricao) + (o.valor ? ' · ' + brl(o.valor) : '') + '</div></div>' +
+      '<label class="campo">Esta despesa é<select id="ir-tipo">' + opt('nao', 'Não dedutível', tipoIni) +
+        cad.tipos.map(t => opt(t.valor, 'Dedutível: ' + t.rotulo, tipoIni)).join('') + '</select></label>' +
+      '<div class="aviso info" id="ir-dica"></div>' +
+      '<div id="ir-campos" style="display:flex;flex-direction:column;gap:14px">' +
+        '<label class="campo">Para quem<select id="ir-pessoa">' + cad.pessoas.map(p => opt(p.id, p.nome + ' (' + p.papelRotulo.toLowerCase() + ')', '')).join('') +
+          '<option value="+">+ Nova pessoa…</option></select></label>' +
+        '<div id="ir-nova-pessoa" class="linha-campos"><label class="campo">Nome<input id="ir-pn"></label>' +
+          '<label class="campo">Papel<select id="ir-pp">' + cad.papeis.map(p => opt(p.valor, p.rotulo, titular ? 'dependente' : 'titular')).join('') + '</select></label></div>' +
+        '<label class="campo">Prestador (quem recebeu)<select id="ir-prest"></select></label>' +
+        '<div id="ir-novo-prest" class="linha-campos"><label class="campo">Nome do prestador<input id="ir-nn" value="' + esc(nomeLimpo) + '"></label>' +
+          '<label class="campo">CPF ou CNPJ <span class="sub" style="font-weight:400">(pode ser depois)</span><input id="ir-nd" inputmode="numeric"></label></div>' +
+        (o.parecidos ? '<label class="check"><input type="checkbox" id="ir-parec" checked>Marcar também as compras parecidas ainda sem marca</label>' : '') +
+        '<label class="check" id="ir-lembrar-l"><input type="checkbox" id="ir-lembrar" checked>As próximas compras deste estabelecimento já entram marcadas</label>' +
+      '</div>' +
+      '<div class="acoes" style="justify-content:flex-end"><button class="btn" id="ir-cancelar">Cancelar</button><button class="btn primario" id="ir-salvar">Salvar</button></div></section>';
+    document.body.appendChild(ov);
+    const $o = s => $(s, ov);
+    const prestDe = tipo => cad.prestadores.filter(p => p.tipo === tipo);
+    const montarPrest = () => {
+      const tipo = $o('#ir-tipo').value, lista = prestDe(tipo);
+      const sel = o.prestador_id && lista.some(p => p.id === o.prestador_id) ? o.prestador_id : lista.length ? '' : '+';
+      $o('#ir-prest').innerHTML = opt('', 'Sem prestador por enquanto', sel) +
+        lista.map(p => opt(p.id, p.nome + (p.documentoFmt ? ' · ' + p.documentoFmt : ''), sel)).join('') + opt('+', '+ Novo prestador…', sel);
+    };
+    const atualizar = () => {
+      const tipo = $o('#ir-tipo').value, ded = !!IR_ROT[tipo];
+      $o('#ir-campos').style.display = ded ? 'flex' : 'none';
+      $o('#ir-dica').hidden = !ded; $o('#ir-dica').textContent = IR_DICA[tipo] || '';
+      $o('#ir-nova-pessoa').style.display = $o('#ir-pessoa').value === '+' ? '' : 'none';
+      $o('#ir-novo-prest').style.display = $o('#ir-prest').value === '+' ? '' : 'none';
+      $o('#ir-lembrar-l').style.display = $o('#ir-prest').value ? '' : 'none';
+    };
+    // pessoa inicial: a da marca, a padrão do prestador, o titular; sem cadastro, abre "nova pessoa"
+    const prestIni = cad.prestadores.find(p => p.id === o.prestador_id);
+    $o('#ir-pessoa').value = o.pessoa_id || (prestIni && prestIni.pessoa_id) || (titular || cad.pessoas[0] || { id: '+' }).id;
+    if (!$o('#ir-pessoa').value) $o('#ir-pessoa').value = '+';
+    montarPrest(); atualizar();
+    $o('#ir-tipo').onchange = () => { montarPrest(); atualizar(); };
+    $o('#ir-pessoa').onchange = atualizar;
+    $o('#ir-prest').onchange = () => {
+      const p = cad.prestadores.find(x => x.id === $o('#ir-prest').value);
+      if (p && p.pessoa_id && !o.pessoa_id) $o('#ir-pessoa').value = p.pessoa_id;
+      atualizar();
+    };
+    const fechar = r => { ov.remove(); fim(r); };
+    $o('#ir-cancelar').onclick = () => fechar(null);
+    ov.onclick = e => { if (e.target === ov) fechar(null); };
+    $o('#ir-salvar').onclick = async () => {
+      const tipo = $o('#ir-tipo').value;
+      if (!IR_ROT[tipo]) return fechar({ d: { tipo: 'nao' }, parecidos: false, lembrar: false });
+      const b = $o('#ir-salvar'); b.disabled = true;
+      try {
+        let pessoa = $o('#ir-pessoa').value, prest = $o('#ir-prest').value;
+        const lembrar = !!prest && $o('#ir-lembrar').checked;
+        if (pessoa === '+') {
+          if (!$o('#ir-pn').value.trim()) { b.disabled = false; return toast('Informe o nome da pessoa.', true); }
+          pessoa = await api('api_salvarPessoa', { nome: $o('#ir-pn').value, papel: $o('#ir-pp').value });
+        }
+        if (prest === '+') {
+          if (!$o('#ir-nn').value.trim()) { b.disabled = false; return toast('Informe o nome do prestador.', true); }
+          prest = await api('api_salvarPrestador', { nome: $o('#ir-nn').value, documento: $o('#ir-nd').value, tipo,
+            chave: lembrar ? o.descricao : '', pessoa_id: lembrar ? pessoa : '' });
+        }
+        fechar({ d: { tipo, pessoa_id: pessoa, prestador_id: prest }, parecidos: !!(o.parecidos && $o('#ir-parec').checked), lembrar });
+      } catch (e) { b.disabled = false; }   // o erro já apareceu no aviso; o painel continua aberto
+    };
+  });
+}
+
+/** Config → Imposto de Renda: pessoas da declaração e prestadores. */
+async function abaIrCadastros(corpo, recarregar) {
+  const cad = await api('api_irCadastros');
+  const opt = (v, r, sel) => '<option value="' + esc(v) + '"' + (v === sel ? ' selected' : '') + '>' + esc(r) + '</option>';
+  const titular = cad.pessoas.some(p => p.papel === 'titular');
+  corpo.innerHTML = '<p class="sub">O app organiza as despesas dedutíveis durante o ano; quem calcula o imposto é o programa da Receita. ' +
+      'Marque as despesas em Lançamentos (etiqueta <b>+ IR</b>) ou nas despesas fixas.</p>' +
+    '<section class="card"><h2>Pessoas da declaração</h2><p class="sub" style="margin-top:0">Só o nome: o CPF fica no programa da Receita.</p>' +
+      (cad.pessoas.length ? '<table class="t"><tbody>' + cad.pessoas.map(p => '<tr><td>' + esc(p.nome) + '</td><td class="sub">' + esc(p.papelRotulo) + '</td>' +
+        '<td class="dir"><button class="btn" data-pdel="' + p.id + '" style="height:36px">Excluir</button></td></tr>').join('') + '</tbody></table>' : '') +
+      '<div class="linha-campos" style="align-items:end;margin-top:12px"><label class="campo">Nome<input id="p-n"></label>' +
+        '<label class="campo">Papel<select id="p-p">' + cad.papeis.map(p => opt(p.valor, p.rotulo, titular ? 'dependente' : 'titular')).join('') + '</select></label>' +
+        '<button class="btn primario" id="p-add">Adicionar</button></div></section>' +
+    '<section class="card"><h2>Prestadores</h2><p class="sub" style="margin-top:0">Quem recebeu: escola, clínica, médico. O CPF/CNPJ vai para a ficha "Pagamentos Efetuados". ' +
+      'Com o estabelecimento preenchido (como aparece na fatura), as próximas compras já entram marcadas.</p>' +
+      (cad.prestadores.length ? '<div class="rolagem"><table class="t"><thead><tr><th>Prestador</th><th>CPF/CNPJ</th><th>Tipo</th><th>Estabelecimento na fatura</th><th>Para</th><th></th></tr></thead><tbody>' +
+        cad.prestadores.map(p => '<tr><td>' + esc(p.nome) + '</td><td class="num">' + (p.documento ? esc(p.documentoFmt) : '<span class="tag alerta">falta</span>') + '</td>' +
+          '<td>' + esc(p.tipoRotulo) + '</td><td class="sub">' + esc(p.chave || '—') + '</td><td class="sub">' + esc(p.pessoaNome || '—') + '</td>' +
+          '<td class="dir" style="white-space:nowrap"><button class="btn" data-pedit="' + p.id + '" style="height:36px">Editar</button> ' +
+          '<button class="btn" data-prdel="' + p.id + '" style="height:36px">Excluir</button></td></tr>').join('') + '</tbody></table></div>' : '<div class="vazio">Nenhum prestador ainda.</div>') +
+      '<div id="pr-form" style="display:flex;flex-direction:column;gap:12px;margin-top:14px"></div></section>';
+  const form = (p) => {
+    const v = p || { id: '', nome: '', documento: '', tipo: 'saude', chave: '', pessoa_id: '' };
+    $('#pr-form', corpo).innerHTML = '<h3 style="margin:0">' + (p ? 'Editar prestador' : 'Novo prestador') + '</h3>' +
+      '<div class="linha-campos"><label class="campo">Nome<input id="pr-n" value="' + esc(v.nome) + '"></label>' +
+        '<label class="campo">CPF ou CNPJ<input id="pr-d" inputmode="numeric" value="' + esc(v.documento ? formatarDoc(v.documento) : '') + '"></label></div>' +
+      '<div class="linha-campos"><label class="campo">Tipo<select id="pr-t">' + cad.tipos.map(t => opt(t.valor, t.rotulo, v.tipo)).join('') + '</select></label>' +
+        '<label class="campo">Estabelecimento na fatura <span class="sub" style="font-weight:400">(opcional)</span><input id="pr-c" value="' + esc(v.chave || '') + '" placeholder="Ex.: COLEGIO EXEMPLO"></label>' +
+        '<label class="campo">Para quem (padrão)<select id="pr-p">' + opt('', '—', v.pessoa_id) + cad.pessoas.map(x => opt(x.id, x.nome, v.pessoa_id)).join('') + '</select></label></div>' +
+      '<div class="acoes" style="justify-content:flex-end">' + (p ? '<button class="btn" id="pr-cancel">Cancelar</button>' : '') + '<button class="btn primario" id="pr-ok">' + (p ? 'Salvar' : 'Adicionar prestador') + '</button></div>';
+    if (p) $('#pr-cancel', corpo).onclick = () => form(null);
+    $('#pr-ok', corpo).onclick = async () => {
+      await api('api_salvarPrestador', { id: v.id, nome: $('#pr-n', corpo).value, documento: $('#pr-d', corpo).value, tipo: $('#pr-t', corpo).value,
+        chave: $('#pr-c', corpo).value, pessoa_id: $('#pr-p', corpo).value });
+      toast('Prestador salvo.'); recarregar();
+    };
+    if (p) $('#pr-form', corpo).scrollIntoView({ block: 'center' });
+  };
+  form(null);
+  $('#p-add', corpo).onclick = async () => {
+    if (!$('#p-n', corpo).value.trim()) return toast('Informe o nome.', true);
+    await api('api_salvarPessoa', { nome: $('#p-n', corpo).value, papel: $('#p-p', corpo).value }); toast('Pessoa adicionada.'); recarregar();
+  };
+  $$('[data-pdel]', corpo).forEach(b => b.onclick = async () => {
+    if (!confirm('Excluir esta pessoa? Se já tem despesas marcadas, ela só sai das listas.')) return;
+    await api('api_excluirPessoa', b.dataset.pdel); toast('Pessoa removida.'); recarregar();
+  });
+  $$('[data-pedit]', corpo).forEach(b => b.onclick = () => form(cad.prestadores.find(p => p.id === b.dataset.pedit)));
+  $$('[data-prdel]', corpo).forEach(b => b.onclick = async () => {
+    if (!confirm('Excluir este prestador?')) return;
+    await api('api_excluirPrestador', b.dataset.prdel); toast('Prestador excluído.'); recarregar();
+  });
+}
+function formatarDoc(d) {
+  d = String(d || '').replace(/\D/g, '');
+  if (d.length === 11) return d.replace(/(\d{3})(\d{3})(\d{3})(\d{2})/, '$1.$2.$3-$4');
+  if (d.length === 14) return d.replace(/(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})/, '$1.$2.$3/$4-$5');
+  return d;
 }
 
 /* ---------- início ---------- */
