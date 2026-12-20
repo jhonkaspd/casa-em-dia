@@ -137,6 +137,27 @@ button.tag { border: 0; cursor: pointer; font: inherit; font-size: 12px; }
 .sobreposto { position: fixed; inset: 0; background: rgba(23,33,29,.45); display: flex; align-items: center; justify-content: center;
   z-index: 55; padding: 16px; }
 .sobreposto > .card { width: 100%; max-width: 540px; max-height: 92vh; overflow: auto; display: flex; flex-direction: column; gap: 14px; }
+/* Config → Imposto de Renda */
+.ir-cad { display: flex; flex-direction: column; gap: 18px; }
+.cab-card { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; margin-bottom: 16px; }
+.cab-card h2 { margin: 0 0 4px; } .cab-card h3 { font-size: 16px; }
+.ir-pessoas { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); }
+.pessoa { display: flex; align-items: center; gap: 12px; padding: 12px 10px 12px 14px; border: 1px solid var(--linha); border-radius: 14px; background: var(--fundo); }
+.pessoa .nome, .prest .nome { font-weight: 600; font-size: 15px; line-height: 1.25; overflow-wrap: anywhere; }
+.avatar { flex: none; width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center;
+  font: 700 14px 'Plus Jakarta Sans', sans-serif; background: var(--verde); color: #FFF; }
+.avatar.dep { background: var(--barra); color: var(--tinta); }
+.x { margin-left: auto; flex: none; width: 34px; height: 34px; border: 0; border-radius: 10px; background: none; color: var(--cinza);
+  font-size: 22px; line-height: 1; cursor: pointer; }
+.x:hover { background: var(--linha); color: var(--tinta); }
+.add-linha { display: grid; gap: 12px; grid-template-columns: 2fr 1fr auto; align-items: end; margin-top: 18px; padding-top: 18px; border-top: 1px solid var(--linha); }
+.prest-lista { display: flex; flex-direction: column; }
+.prest { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 14px 0; border-top: 1px solid var(--linha); }
+.prest:first-child { border-top: 0; padding-top: 4px; }
+.prest .meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin-top: 6px; font-size: 13px; color: var(--cinza); }
+.prest .acoes-p { display: flex; align-items: center; gap: 4px; flex: none; }
+.btn.peq { height: 34px; padding: 0 14px; font-size: 13px; }
+.form-box { background: var(--fundo); border: 1px solid var(--linha); border-radius: 14px; padding: 16px; display: flex; flex-direction: column; gap: 12px; margin-bottom: 14px; }
 
 /* feedback */
 .toast { position: fixed; left: 50%; bottom: 28px; transform: translateX(-50%); background: var(--tinta); color: #FFF;
@@ -149,6 +170,8 @@ button.tag { border: 0; cursor: pointer; font: inherit; font-size: 12px; }
 /* celular */
 .fab, .inferior, .menu-mais, .topo-cel { display: none; }
 @media (max-width: 760px) {
+  .add-linha { grid-template-columns: 1fr; }
+  .prest { align-items: flex-start; }
   .lateral { display: none; }
   main { padding: 0 16px 120px; }
   .topo-cel { display: flex; align-items: center; gap: 10px; margin: 0 -16px 18px; padding: calc(12px + env(safe-area-inset-top)) 16px 12px;
@@ -1167,51 +1190,76 @@ async function painelIr(o) {
   });
 }
 
-/** Config → Imposto de Renda: pessoas da declaração e prestadores. */
+/** Config → Imposto de Renda: pessoas da declaração (cartões) e prestadores (lista + formulário sob demanda). */
 async function abaIrCadastros(corpo, recarregar) {
   const cad = await api('api_irCadastros');
   const opt = (v, r, sel) => '<option value="' + esc(v) + '"' + (v === sel ? ' selected' : '') + '>' + esc(r) + '</option>';
   const titular = cad.pessoas.some(p => p.papel === 'titular');
-  corpo.innerHTML = '<p class="sub">O app organiza as despesas dedutíveis durante o ano; quem calcula o imposto é o programa da Receita. ' +
-      'Marque as despesas em Lançamentos (etiqueta <b>+ IR</b>) ou nas despesas fixas.</p>' +
-    '<section class="card"><h2>Pessoas da declaração</h2><p class="sub" style="margin-top:0">Só o nome: o CPF fica no programa da Receita.</p>' +
-      (cad.pessoas.length ? '<table class="t"><tbody>' + cad.pessoas.map(p => '<tr><td>' + esc(p.nome) + '</td><td class="sub">' + esc(p.papelRotulo) + '</td>' +
-        '<td class="dir"><button class="btn" data-pdel="' + p.id + '" style="height:36px">Excluir</button></td></tr>').join('') + '</tbody></table>' : '') +
-      '<div class="linha-campos" style="align-items:end;margin-top:12px"><label class="campo">Nome<input id="p-n"></label>' +
+  const iniciais = nome => { const p = String(nome).trim().split(/\s+/); return ((p[0] || '')[0] + (p.length > 1 ? p[p.length - 1][0] : '')).toUpperCase(); };
+  const semDoc = cad.prestadores.filter(p => !p.documento).length;
+
+  corpo.innerHTML = '<div class="aviso info" style="margin-bottom:18px">O app organiza as despesas dedutíveis durante o ano; quem calcula o imposto é o programa da Receita. ' +
+      'Marque as despesas em <b>Lançamentos</b> (etiqueta <b>+ IR</b>) ou nas <b>Despesas fixas</b>.</div>' +
+    '<div class="ir-cad">' +
+    // ---- pessoas
+    '<section class="card"><div class="cab-card"><div><h2>Pessoas da declaração</h2><div class="sub">Só o nome: o CPF fica no programa da Receita.</div></div>' +
+      '<span class="tag neutra">' + cad.pessoas.length + ' pessoa(s)</span></div>' +
+      (cad.pessoas.length ? '<div class="ir-pessoas">' + cad.pessoas.map(p =>
+        '<div class="pessoa"><span class="avatar' + (p.papel === 'titular' ? '' : ' dep') + '" aria-hidden="true">' + esc(iniciais(p.nome)) + '</span>' +
+          '<div style="min-width:0"><div class="nome">' + esc(p.nome) + '</div><div class="sub" style="font-size:13px">' + esc(p.papelRotulo) + '</div></div>' +
+          '<button class="x" data-pdel="' + p.id + '" aria-label="Remover ' + esc(p.nome) + '" title="Remover">×</button></div>').join('') + '</div>'
+        : '<div class="vazio" style="padding:18px 0">Comece pelo titular da declaração.</div>') +
+      '<div class="add-linha"><label class="campo">Nome<input id="p-n" placeholder="Nome completo"></label>' +
         '<label class="campo">Papel<select id="p-p">' + cad.papeis.map(p => opt(p.valor, p.rotulo, titular ? 'dependente' : 'titular')).join('') + '</select></label>' +
         '<button class="btn primario" id="p-add">Adicionar</button></div></section>' +
-    '<section class="card"><h2>Prestadores</h2><p class="sub" style="margin-top:0">Quem recebeu: escola, clínica, médico. O CPF/CNPJ vai para a ficha "Pagamentos Efetuados". ' +
-      'Com o estabelecimento preenchido (como aparece na fatura), as próximas compras já entram marcadas.</p>' +
-      (cad.prestadores.length ? '<div class="rolagem"><table class="t"><thead><tr><th>Prestador</th><th>CPF/CNPJ</th><th>Tipo</th><th>Estabelecimento na fatura</th><th>Para</th><th></th></tr></thead><tbody>' +
-        cad.prestadores.map(p => '<tr><td>' + esc(p.nome) + '</td><td class="num">' + (p.documento ? esc(p.documentoFmt) : '<span class="tag alerta">falta</span>') + '</td>' +
-          '<td>' + esc(p.tipoRotulo) + '</td><td class="sub">' + esc(p.chave || '—') + '</td><td class="sub">' + esc(p.pessoaNome || '—') + '</td>' +
-          '<td class="dir" style="white-space:nowrap"><button class="btn" data-pedit="' + p.id + '" style="height:36px">Editar</button> ' +
-          '<button class="btn" data-prdel="' + p.id + '" style="height:36px">Excluir</button></td></tr>').join('') + '</tbody></table></div>' : '<div class="vazio">Nenhum prestador ainda.</div>') +
-      '<div id="pr-form" style="display:flex;flex-direction:column;gap:12px;margin-top:14px"></div></section>';
+    // ---- prestadores
+    '<section class="card"><div class="cab-card"><div><h2>Prestadores</h2><div class="sub">Escola, clínica, médico: quem recebeu. Vão para a ficha "Pagamentos Efetuados".</div></div>' +
+      '<button class="btn contorno" id="pr-novo">+ Novo prestador</button></div>' +
+      (semDoc ? '<div class="aviso" style="margin-bottom:10px">' + semDoc + ' prestador(es) sem CPF/CNPJ. Dá para completar depois, antes da declaração.</div>' : '') +
+      '<div id="pr-form"></div>' +
+      (cad.prestadores.length ? '<div class="prest-lista">' + cad.prestadores.map(p =>
+        '<div class="prest"><div style="min-width:0"><div class="nome">' + esc(p.nome) + '</div>' +
+          '<div class="meta"><span class="tag ' + (p.tipo === 'educacao' ? 'neutra' : '') + '">' + esc(p.tipoRotulo) + '</span>' +
+            (p.documento ? '<span class="num">' + esc(p.documentoFmt) + '</span>' : '<span class="tag alerta">CPF/CNPJ pendente</span>') +
+            (p.pessoaNome ? '<span>para ' + esc(p.pessoaNome) + '</span>' : '') +
+            (p.chave ? '<span title="Compras com este nome na fatura já entram marcadas">fatura: ' + esc(p.chave) + '</span>' : '') + '</div></div>' +
+          '<div class="acoes-p"><button class="btn peq" data-pedit="' + p.id + '">Editar</button>' +
+            '<button class="x" data-prdel="' + p.id + '" aria-label="Excluir ' + esc(p.nome) + '" title="Excluir">×</button></div></div>').join('') + '</div>'
+        : '<div class="vazio" style="padding:18px 0">Nenhum prestador ainda. Eles também podem ser criados direto na hora de marcar uma despesa.</div>') +
+    '</section></div>';
+
   const form = (p) => {
+    const box = $('#pr-form', corpo);
     const v = p || { id: '', nome: '', documento: '', tipo: 'saude', chave: '', pessoa_id: '' };
-    $('#pr-form', corpo).innerHTML = '<h3 style="margin:0">' + (p ? 'Editar prestador' : 'Novo prestador') + '</h3>' +
-      '<div class="linha-campos"><label class="campo">Nome<input id="pr-n" value="' + esc(v.nome) + '"></label>' +
-        '<label class="campo">CPF ou CNPJ<input id="pr-d" inputmode="numeric" value="' + esc(v.documento ? formatarDoc(v.documento) : '') + '"></label></div>' +
+    box.innerHTML = '<div class="form-box"><div class="cab-card" style="margin:0"><h3>' + (p ? 'Editar prestador' : 'Novo prestador') + '</h3>' +
+        '<button class="x" id="pr-fechar" aria-label="Fechar">×</button></div>' +
+      '<div class="linha-campos"><label class="campo">Nome<input id="pr-n" value="' + esc(v.nome) + '" placeholder="Ex.: Colégio Exemplo"></label>' +
+        '<label class="campo">CPF ou CNPJ<input id="pr-d" inputmode="numeric" value="' + esc(v.documento ? formatarDoc(v.documento) : '') + '" placeholder="Opcional por enquanto"></label></div>' +
       '<div class="linha-campos"><label class="campo">Tipo<select id="pr-t">' + cad.tipos.map(t => opt(t.valor, t.rotulo, v.tipo)).join('') + '</select></label>' +
-        '<label class="campo">Estabelecimento na fatura <span class="sub" style="font-weight:400">(opcional)</span><input id="pr-c" value="' + esc(v.chave || '') + '" placeholder="Ex.: COLEGIO EXEMPLO"></label>' +
-        '<label class="campo">Para quem (padrão)<select id="pr-p">' + opt('', '—', v.pessoa_id) + cad.pessoas.map(x => opt(x.id, x.nome, v.pessoa_id)).join('') + '</select></label></div>' +
-      '<div class="acoes" style="justify-content:flex-end">' + (p ? '<button class="btn" id="pr-cancel">Cancelar</button>' : '') + '<button class="btn primario" id="pr-ok">' + (p ? 'Salvar' : 'Adicionar prestador') + '</button></div>';
-    if (p) $('#pr-cancel', corpo).onclick = () => form(null);
-    $('#pr-ok', corpo).onclick = async () => {
-      await api('api_salvarPrestador', { id: v.id, nome: $('#pr-n', corpo).value, documento: $('#pr-d', corpo).value, tipo: $('#pr-t', corpo).value,
-        chave: $('#pr-c', corpo).value, pessoa_id: $('#pr-p', corpo).value });
+        '<label class="campo">Nome na fatura<input id="pr-c" value="' + esc(v.chave || '') + '" placeholder="Opcional"></label>' +
+        '<label class="campo">Para quem (padrão)<select id="pr-p">' + opt('', 'Escolher na hora', v.pessoa_id) + cad.pessoas.map(x => opt(x.id, x.nome, v.pessoa_id)).join('') + '</select></label></div>' +
+      '<div class="sub" style="font-size:13px">Com o nome na fatura preenchido, as próximas compras desse estabelecimento já entram marcadas.</div>' +
+      '<div class="acoes" style="justify-content:flex-end"><button class="btn" id="pr-cancel">Cancelar</button>' +
+        '<button class="btn primario" id="pr-ok">' + (p ? 'Salvar' : 'Adicionar prestador') + '</button></div></div>';
+    const fechar = () => { box.innerHTML = ''; };
+    $('#pr-fechar', box).onclick = fechar; $('#pr-cancel', box).onclick = fechar;
+    $('#pr-ok', box).onclick = async () => {
+      if (!$('#pr-n', box).value.trim()) return toast('Informe o nome do prestador.', true);
+      await api('api_salvarPrestador', { id: v.id, nome: $('#pr-n', box).value, documento: $('#pr-d', box).value, tipo: $('#pr-t', box).value,
+        chave: $('#pr-c', box).value, pessoa_id: $('#pr-p', box).value });
       toast('Prestador salvo.'); recarregar();
     };
-    if (p) $('#pr-form', corpo).scrollIntoView({ block: 'center' });
+    $('#pr-n', box).focus();
+    box.scrollIntoView({ block: 'nearest' });
   };
-  form(null);
+  $('#pr-novo', corpo).onclick = () => form(null);
   $('#p-add', corpo).onclick = async () => {
     if (!$('#p-n', corpo).value.trim()) return toast('Informe o nome.', true);
     await api('api_salvarPessoa', { nome: $('#p-n', corpo).value, papel: $('#p-p', corpo).value }); toast('Pessoa adicionada.'); recarregar();
   };
+  $('#p-n', corpo).onkeydown = e => { if (e.key === 'Enter') $('#p-add', corpo).click(); };
   $$('[data-pdel]', corpo).forEach(b => b.onclick = async () => {
-    if (!confirm('Excluir esta pessoa? Se já tem despesas marcadas, ela só sai das listas.')) return;
+    if (!confirm('Remover esta pessoa? Se já tem despesas marcadas, ela só sai das listas.')) return;
     await api('api_excluirPessoa', b.dataset.pdel); toast('Pessoa removida.'); recarregar();
   });
   $$('[data-pedit]', corpo).forEach(b => b.onclick = () => form(cad.prestadores.find(p => p.id === b.dataset.pedit)));
