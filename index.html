@@ -390,6 +390,8 @@ const E = { cats: [], comps: [], atual: '', formas: [], hoje: '', comp: '', tela
 /* ---------- utilitários ---------- */
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => Array.from(el.querySelectorAll(s));
+/** Igual a normalizar() do servidor (Util.js): sem acento, espaços simples, maiúsculas. */
+function normalizarTexto(s) { return String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ').trim().toUpperCase(); }
 function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
 function brl(c, sinal) {
   const neg = c < 0, abs = Math.abs(Math.round(c));
@@ -761,6 +763,7 @@ function revisarHolerite(el, h) {
     '<div class="kpi"><div class="r">Descontos</div><div class="v laranja" id="h-d"></div></div>' +
     '<div class="kpi escuro"><div class="r">Líquido (vale este)</div><input class="inp" id="h-l" inputmode="decimal" value="' + semRS(h.liquido || 0) + '" style="margin-top:8px;font-weight:600;color:var(--tinta)"></div></div>' +
     '<div id="h-dif" class="sub" style="margin-top:10px"></div>' +
+    '<div id="h-folha" class="aviso info" style="margin-top:10px" hidden></div>' +
     '<label class="check" style="margin-top:14px"><input type="checkbox" id="h-subst"' + (h.existe ? ' checked' : '') + '>Substituir se já existir holerite desta competência</label>' +
     '<div class="acoes" style="justify-content:flex-end;margin-top:14px"><button class="btn primario" id="h-salvar">Salvar holerite</button></div></section>';
   const coletar = () => $$('#h-itens tr', box).map(tr => ({ rubrica: $('[data-r]', tr).value.trim(), tipo: $('[data-t]', tr).value, valor_centavos: paraCentavos($('[data-v]', tr).value) || 0 }))
@@ -772,19 +775,27 @@ function revisarHolerite(el, h) {
     $('#h-b', box).textContent = brl(b); $('#h-d', box).textContent = brl(d);
     const l = paraCentavos($('#h-l', box).value);
     $('#h-dif', box).textContent = l && l !== b - d ? 'Atenção: bruto − descontos = ' + brl(b - d) + ', diferente do líquido informado.' : '';
+    const fol = (h.dividasFolha || []).map(dv => ({ dv, it: it.find(i => i.tipo === 'desconto' && normalizarTexto(i.rubrica).includes(dv.alvo)) })).filter(x => x.it);
+    const af = $('#h-folha', box); af.hidden = !fol.length;
+    af.textContent = fol.length ? 'Desconto em folha: ' + fol.map(x => x.dv.credor + ' (' + brl(x.it.valor_centavos) + ')').join(', ') + ' será lançado como parcela da dívida, e o salário entra somado a ele.' : '';
   };
   const ligar = () => $$('#h-itens tr', box).forEach(tr => { $('[data-x]', tr).onclick = () => { tr.remove(); recalcular(); }; });
   box.oninput = recalcular; box.onchange = recalcular;
   $('#h-add', box).onclick = () => { $('#h-itens', box).insertAdjacentHTML('beforeend', linhaItem({ rubrica: '', tipo: 'desconto', valor_centavos: 0 })); ligar(); };
   ligar(); recalcular();
+  if (!h.dividasFolha) api('api_dividas').then(d => {   // digitado sem PDF: o aviso de desconto em folha vem da lista de dívidas
+    h.dividasFolha = d.lista.filter(x => x.desconto_folha && !x.quitada).map(x => ({ credor: x.credor, rubrica: x.rubrica_holerite, alvo: normalizarTexto(x.rubrica_holerite) }));
+    recalcular();
+  }).catch(() => {});
   $('#h-salvar', box).onclick = async () => {
     const comp = $('#h-comp', box).value;
     if (!/^\d{4}-\d{2}$/.test(comp)) return toast('Informe a competência.', true);
     const itens = coletar();
     if (!itens.length) return toast('Inclua ao menos um item.', true);
-    const liq = await api('api_salvarHolerite', { competencia: comp, data_pagamento: $('#h-data', box).value || E.hoje, itens,
+    const res = await api('api_salvarHolerite', { competencia: comp, data_pagamento: $('#h-data', box).value || E.hoje, itens,
       liquido: paraCentavos($('#h-l', box).value), arquivo: h.arquivo }, $('#h-subst', box).checked);
-    toast('Holerite de ' + nomeComp(comp) + ' salvo. Líquido de ' + brl(liq) + ' lançado como receita.');
+    toast('Holerite de ' + nomeComp(comp) + ' salvo. Líquido de ' + brl(res.liquido) + ' lançado como receita' +
+      (res.consignados.length ? '; parcela em folha: ' + res.consignados.map(c => c.credor + ' ' + c.parcela + '/' + c.total).join(', ') + '.' : '.'));
     await recarregarBase(); ir('holerite');
   };
 }
@@ -881,10 +892,11 @@ function cartaoDivida(x) {
   return '<section class="card" data-div="' + esc(x.id) + '"' + (x.quitada ? ' style="opacity:.8"' : '') + '>' +
     '<div class="cab" style="align-items:flex-start;margin-bottom:14px"><div><h2 style="margin:0">' + esc(x.credor) + '</h2>' +
       (x.descricao ? '<div class="sub">' + esc(x.descricao) + '</div>' : '') + '</div>' +
-      '<span class="tag' + (x.quitada ? '' : ' neutra') + '">' + (x.quitada ? 'Quitada' : esc(x.tipoRotulo)) + '</span></div>' +
+      '<span class="tag' + (x.quitada ? '' : ' neutra') + '">' + (x.quitada ? 'Quitada' : esc(x.tipoRotulo) + (x.desconto_folha ? ' · em folha' : '')) + '</span></div>' +
     '<div class="barra"><div class="t"><span>' + x.pagas + ' de ' + x.parcelas_total + ' parcelas pagas</span><b class="num">' + pct + '%</b></div>' +
       '<div class="f"><div style="width:' + Math.max(2, pct) + '%"></div></div></div>' +
-    linhaDiv('Parcela', brl(x.parcela_centavos) + ' · dia ' + x.dia_vencimento) +
+    linhaDiv('Parcela', brl(x.parcela_centavos) + (x.desconto_folha ? ' · desconto em folha' : ' · dia ' + x.dia_vencimento)) +
+    (x.desconto_folha ? linhaDiv('No holerite', esc(x.rubrica_holerite)) : '') +
     (x.quitada ? '' : linhaDiv('Falta pagar', brl(x.falta_centavos) + ' (' + x.restantes + 'x)') +
       linhaDiv('Próxima parcela', nomeComp(x.proxima_comp)) + linhaDiv('Quitação prevista', nomeComp(x.quitacao_comp))) +
     (x.juros_mes ? linhaDiv('Juros ao mês', esc(x.juros_mes) + '%') : '') +
@@ -902,37 +914,46 @@ function cartaoDivida(x) {
 
 function formDivida(el, x, tipos) {
   const v = x || { credor: '', tipo_credor: 'banco', descricao: '', parcela_centavos: 0, parcelas_total: '', parcelas_pagas_antes: 0,
-    dia_vencimento: 10, primeira_comp: E.atual, juros_mes: '', observacao: '' };
+    dia_vencimento: 10, primeira_comp: E.atual, juros_mes: '', observacao: '', desconto_folha: false, rubrica_holerite: '' };
   const opc = '<span class="sub" style="font-weight:400">(opcional)</span>';
   const box = $('#d-form', el);
   box.innerHTML = '<section class="card" style="max-width:780px;display:flex;flex-direction:column;gap:14px"><h2 style="margin:0">' + (x ? 'Editar dívida' : 'Nova dívida') + '</h2>' +
     '<div class="linha-campos"><label class="campo">Credor<input id="v-credor" value="' + esc(v.credor) + '" placeholder="Nome do banco ou da empresa"></label>' +
       '<label class="campo">Tipo<select id="v-tipo">' + tipos.map(t => '<option value="' + t.valor + '"' + (t.valor === v.tipo_credor ? ' selected' : '') + '>' + t.rotulo + '</option>').join('') + '</select></label></div>' +
+    '<label class="check"><input type="checkbox" id="v-folha"' + (v.desconto_folha ? ' checked' : '') + '>Descontada no salário (consignado)</label>' +
+    '<div id="v-folha-box" style="display:flex;flex-direction:column;gap:6px"><label class="campo">Nome do desconto no holerite<input id="v-rubrica" value="' + esc(v.rubrica_holerite) + '" placeholder="Ex.: EMPRESTIMO CREDITO DO TRABALHADOR"></label>' +
+      '<div class="sub">Ao salvar o holerite, esse desconto vira a parcela da dívida (categoria Dívidas) e o salário entra somado a ela: o saldo do mês não muda. ' +
+      'Em "Mês da próxima parcela", use o mês em que o salário com o desconto é pago.</div></div>' +
     '<label class="campo">Descrição ' + opc + '<input id="v-desc" value="' + esc(v.descricao) + '" placeholder="Ex.: Empréstimo pessoal, acordo"></label>' +
     '<div class="linha-campos"><label class="campo">Valor da parcela<input id="v-parc" inputmode="decimal" placeholder="0,00" value="' + (v.parcela_centavos ? semRS(v.parcela_centavos) : '') + '"></label>' +
       '<label class="campo">Total de parcelas do contrato<input id="v-total" type="number" min="1" value="' + esc(v.parcelas_total) + '"></label>' +
       '<label class="campo">Já pagas antes de começar<input id="v-antes" type="number" min="0" value="' + esc(v.parcelas_pagas_antes) + '"></label></div>' +
     '<div class="linha-campos"><label class="campo">Mês da próxima parcela<input id="v-comp" type="month" value="' + esc(v.primeira_comp) + '"></label>' +
-      '<label class="campo">Dia do vencimento<input id="v-dia" type="number" min="1" max="31" value="' + esc(v.dia_vencimento) + '"></label>' +
+      '<label class="campo" id="v-dia-campo">Dia do vencimento<input id="v-dia" type="number" min="1" max="31" value="' + esc(v.dia_vencimento) + '"></label>' +
       '<label class="campo">Juros ao mês (%) ' + opc + '<input id="v-juros" inputmode="decimal" value="' + esc(v.juros_mes) + '"></label></div>' +
     '<label class="campo">Observação ' + opc + '<input id="v-obs" value="' + esc(v.observacao) + '"></label>' +
     '<div class="aviso info" id="v-resumo" hidden></div>' +
     '<div class="acoes" style="justify-content:flex-end"><button class="btn" id="v-cancelar">Cancelar</button><button class="btn primario" id="v-salvar">Salvar dívida</button></div></section>';
   const ler = () => ({ id: x ? x.id : '', credor: $('#v-credor', box).value.trim(), tipo_credor: $('#v-tipo', box).value, descricao: $('#v-desc', box).value.trim(),
     parcela_centavos: paraCentavos($('#v-parc', box).value), parcelas_total: Number($('#v-total', box).value), parcelas_pagas_antes: Number($('#v-antes', box).value) || 0,
-    primeira_comp: $('#v-comp', box).value, dia_vencimento: Number($('#v-dia', box).value), juros_mes: $('#v-juros', box).value.trim(), observacao: $('#v-obs', box).value.trim() });
+    primeira_comp: $('#v-comp', box).value, dia_vencimento: Number($('#v-dia', box).value), juros_mes: $('#v-juros', box).value.trim(), observacao: $('#v-obs', box).value.trim(),
+    desconto_folha: $('#v-folha', box).checked, rubrica_holerite: $('#v-rubrica', box).value.trim() });
   const resumir = () => {
     const f = ler(), rest = f.parcelas_total - f.parcelas_pagas_antes, r = $('#v-resumo', box);
     const ok = f.parcela_centavos > 0 && rest > 0 && /^\d{4}-\d{2}$/.test(f.primeira_comp);
     r.hidden = !ok;
     if (ok) r.textContent = 'Faltam ' + rest + ' parcela(s), ' + brl(rest * f.parcela_centavos) + ' no total. Última em ' + nomeComp(compSomar(f.primeira_comp, rest - 1)) + '.';
   };
+  const folha = () => { const f = $('#v-folha', box).checked; $('#v-folha-box', box).hidden = !f; $('#v-folha-box', box).style.display = f ? 'flex' : 'none'; $('#v-dia-campo', box).style.display = f ? 'none' : ''; };
+  $('#v-folha', box).onchange = folha; folha();
   box.oninput = resumir; resumir();
   $('#v-parc', box).onblur = e => { const c = paraCentavos(e.target.value); if (c) e.target.value = semRS(c); };
   $('#v-cancelar', box).onclick = () => { box.innerHTML = ''; };
   $('#v-salvar', box).onclick = async () => {
     const f = ler();
     if (!f.credor || !(f.parcela_centavos > 0) || !f.parcelas_total) return toast('Preencha credor, valor da parcela e total de parcelas.', true);
+    if (f.desconto_folha && !f.rubrica_holerite) return toast('Informe o nome do desconto no holerite.', true);
+    if (f.desconto_folha && !(f.dia_vencimento >= 1)) f.dia_vencimento = 5;
     await api('api_salvarDivida', f);
     toast(x ? 'Dívida atualizada.' : 'Dívida cadastrada.'); telaDividas(el);
   };
