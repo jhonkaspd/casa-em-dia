@@ -568,7 +568,7 @@ function tabelaSimples(lista) {
    LANÇAMENTOS
    ==================================================================== */
 async function telaLancamentos(el) {
-  const filtros = ['Todos', 'Cartão', 'Holerite', 'Manual', 'Despesa fixa', 'Dívida', SEM_CAT];
+  const filtros = ['Todos', 'Cartão', 'Parcelados', 'Holerite', 'Manual', 'Despesa fixa', 'Dívida', SEM_CAT];
   el.innerHTML = '<div class="cab"><h1>Lançamentos</h1><div class="acoes">' + seletorMes('l-mes', E.comp) + '</div></div>' +
     '<input class="inp" id="l-busca" type="search" placeholder="Buscar estabelecimento ou valor" value="' + esc(E.busca) + '">' +
     '<div class="chips" id="l-filtros">' + filtros.map(f => '<button class="chip-btn' + (f === E.filtro ? ' on' : '') + '" data-f="' + f + '">' + f + '</button>').join('') + '</div>' +
@@ -586,11 +586,18 @@ async function carregarLista(el) {
   corpo.innerHTML =
     (d.pendentes ? '<div class="aviso cab" style="align-items:center"><span>' + d.pendentes + ' despesa(s) sem categoria.</span>' +
       '<button class="btn primario" id="l-regras">Categorizar automaticamente</button></div>' : '') +
+    (d.parcelados ? '<section class="kpis" style="margin-top:14px" aria-label="Compras parceladas no cartão">' +
+      kpi('Parcelas neste mês', brl(d.parcelados.doMes), d.parcelados.compras + ' compra(s) parcelada(s)', 'laranja') +
+      kpi('Ainda falta pagar', brl(d.parcelados.falta), 'Parcelas dos próximos meses, sem juros') +
+      '<div class="kpi escuro"><div class="r">Terminam neste mês</div><div class="v">' + d.parcelados.terminam + '</div>' +
+      '<div class="n">Última parcela nesta fatura</div></div></section>' : '') +
     '<div class="sub" style="margin:14px 0 8px">' + esc(d.rotulo) + ' · ' + d.lista.length + ' lançamento(s) · despesas ' + brl(total) + '</div>' +
     (d.lista.length ? '<section class="card" style="padding:8px 16px"><div class="rolagem"><table class="t lista"><thead><tr>' +
       '<th style="width:10%">Data</th><th style="width:34%">Descrição</th><th style="width:22%">Categoria</th><th style="width:12%">Origem</th>' +
       '<th class="dir" style="width:14%">Valor</th><th style="width:8%">Excluir</th></tr></thead><tbody>' +
-      d.lista.map(l => '<tr data-id="' + l.id + '"><td class="c-data num">' + ddmm(l.data) + '</td><td class="c-desc">' + esc(l.descricao) + parcelaTxt(l) + '</td>' +
+      d.lista.map(l => '<tr data-id="' + l.id + '"><td class="c-data num">' + ddmm(l.data) + '</td><td class="c-desc">' + esc(l.descricao) + parcelaTxt(l) +
+          (d.parcelados ? ' <span class="tag' + (l.parcela_total - l.parcela_atual ? ' neutra' : '') + '">' +
+            (l.parcela_total - l.parcela_atual ? 'faltam ' + (l.parcela_total - l.parcela_atual) : 'última') + '</span>' : '') + '</td>' +
         '<td class="c-cat"><select data-cat class="' + (l.categoria || l.tipo === 'receita' ? '' : 'pendente') + '" aria-label="Categoria">' + opcoesCat(l.tipo, l.categoria) + '</select>' +
           '<div data-regra hidden style="margin-top:6px"><input class="inp" data-padrao value="' + esc(l.padrao || '') + '" aria-label="Texto da regra" title="Compras que contêm este texto recebem esta categoria" style="height:32px;font-size:12px"></div></td>' +
         '<td class="c-origem sub">' + esc(l.origemRotulo) + '</td><td class="c-valor dir">' + valorCelula(l) + '</td>' +
