@@ -585,33 +585,36 @@ async function carregarLista(el) {
   const mud = {}, exc = new Set();
   corpo.innerHTML =
     (d.pendentes ? '<div class="aviso cab" style="align-items:center"><span>' + d.pendentes + ' despesa(s) sem categoria.</span>' +
-      '<button class="btn primario" id="l-regras">Aplicar regras automáticas</button></div>' : '') +
+      '<button class="btn primario" id="l-regras">Categorizar automaticamente</button></div>' : '') +
     '<div class="sub" style="margin:14px 0 8px">' + esc(d.rotulo) + ' · ' + d.lista.length + ' lançamento(s) · despesas ' + brl(total) + '</div>' +
     (d.lista.length ? '<section class="card" style="padding:8px 16px"><div class="rolagem"><table class="t lista"><thead><tr>' +
       '<th style="width:10%">Data</th><th style="width:34%">Descrição</th><th style="width:22%">Categoria</th><th style="width:12%">Origem</th>' +
       '<th class="dir" style="width:14%">Valor</th><th style="width:8%">Excluir</th></tr></thead><tbody>' +
       d.lista.map(l => '<tr data-id="' + l.id + '"><td class="c-data num">' + ddmm(l.data) + '</td><td class="c-desc">' + esc(l.descricao) + parcelaTxt(l) + '</td>' +
-        '<td class="c-cat"><select data-cat class="' + (l.categoria || l.tipo === 'receita' ? '' : 'pendente') + '" aria-label="Categoria">' + opcoesCat(l.tipo, l.categoria) + '</select></td>' +
+        '<td class="c-cat"><select data-cat class="' + (l.categoria || l.tipo === 'receita' ? '' : 'pendente') + '" aria-label="Categoria">' + opcoesCat(l.tipo, l.categoria) + '</select>' +
+          '<div data-regra hidden style="margin-top:6px"><input class="inp" data-padrao value="' + esc(l.padrao || '') + '" aria-label="Texto da regra" title="Compras que contêm este texto recebem esta categoria" style="height:32px;font-size:12px"></div></td>' +
         '<td class="c-origem sub">' + esc(l.origemRotulo) + '</td><td class="c-valor dir">' + valorCelula(l) + '</td>' +
         '<td class="c-sel"><label class="check"><input type="checkbox" data-exc aria-label="Excluir"><span class="sub">excluir</span></label></td></tr>').join('') +
       '</tbody></table></div></section>' : '<div class="vazio">Nenhum lançamento encontrado.</div>') +
     '<div class="barra-acao" id="l-acao" hidden></div>';
 
   const br = $('#l-regras', corpo);
-  if (br) br.onclick = async () => { const n = await api('api_aplicarRegras'); toast(n + ' lançamento(s) categorizado(s). O restante, escolha na lista.'); carregarLista(el); };
+  if (br) br.onclick = async () => { const n = await api('api_aplicarRegras'); toast(n + ' lançamento(s) categorizado(s) pelas regras e pelo histórico. O restante, escolha na lista.'); carregarLista(el); };
 
   const barra = $('#l-acao', corpo);
   const atualizarBarra = () => {
     const nm = Object.keys(mud).length, ne = exc.size;
     barra.hidden = !nm && !ne;
-    barra.innerHTML = (nm ? '<label class="check"><input type="checkbox" id="l-lembrar" checked>Lembrar estas categorias nas próximas faturas</label>' +
+    const lembrar = $('#l-lembrar', barra) ? $('#l-lembrar', barra).checked : true, parec = $('#l-parec', barra) ? $('#l-parec', barra).checked : true;
+    barra.innerHTML = (nm ? '<label class="check"><input type="checkbox" id="l-lembrar"' + (lembrar ? ' checked' : '') + '>Lembrar nas próximas faturas (regra = texto embaixo da categoria)</label>' +
+      '<label class="check"><input type="checkbox" id="l-parec"' + (parec ? ' checked' : '') + '>Aplicar às compras parecidas sem categoria</label>' +
       '<button class="btn primario" id="l-salvar">Salvar ' + nm + ' alteração(ões)</button>' : '') +
       (ne ? '<button class="btn perigo" id="l-excluir">Excluir ' + ne + ' lançamento(s)</button>' : '');
     const bs = $('#l-salvar', barra);
     if (bs) bs.onclick = async () => {
-      const lista = Object.keys(mud).map(id => ({ id, categoria: mud[id] }));
-      await api('api_atualizarCategorias', lista, $('#l-lembrar', barra).checked);
-      toast('Categorias salvas.'); carregarLista(el);
+      const lista = Object.keys(mud).map(id => ({ id, categoria: mud[id], padrao: $('tr[data-id="' + id + '"] [data-padrao]', corpo).value }));
+      const r = await api('api_atualizarCategorias', lista, $('#l-lembrar', barra).checked, $('#l-parec', barra).checked);
+      toast('Categorias salvas' + (r.parecidos ? '; ' + r.parecidos + ' compra(s) parecida(s) também.' : '.')); carregarLista(el);
     };
     const bx = $('#l-excluir', barra);
     if (bx) bx.onclick = async () => {
@@ -621,7 +624,7 @@ async function carregarLista(el) {
   };
   $$('tr[data-id]', corpo).forEach(tr => {
     const id = tr.dataset.id;
-    $('[data-cat]', tr).onchange = e => { mud[id] = e.target.value; e.target.classList.toggle('pendente', !e.target.value); atualizarBarra(); };
+    $('[data-cat]', tr).onchange = e => { mud[id] = e.target.value; e.target.classList.toggle('pendente', !e.target.value); $('[data-regra]', tr).hidden = !e.target.value; atualizarBarra(); };
     $('[data-exc]', tr).onchange = e => { e.target.checked ? exc.add(id) : exc.delete(id); tr.classList.toggle('apagada', e.target.checked); atualizarBarra(); };
   });
 }
@@ -709,19 +712,40 @@ function abaFatura(el) {
         '<td><input type="checkbox" data-inc' + (l.incluir ? ' checked' : '') + (l.duplicado ? ' disabled' : '') + ' aria-label="Incluir"></td>' +
         '<td class="num">' + ddmm(l.data) + '</td><td>' + esc(l.descricao) + (l.situacao ? ' <span class="tag neutra">' + l.situacao + '</span>' : '') + '</td>' +
         '<td class="num">' + (l.parcela_total ? l.parcela_atual + '/' + l.parcela_total : '—') + '</td>' +
-        '<td><select data-cat class="' + (l.categoria || l.tipo !== 'despesa' ? '' : 'pendente') + '"' + (l.duplicado ? ' disabled' : '') + ' aria-label="Categoria">' + opcoesCat('despesa', l.categoria) + '</select></td>' +
+        '<td><select data-cat class="' + (l.categoria || l.tipo !== 'despesa' ? '' : 'pendente') + '"' + (l.duplicado ? ' disabled' : '') + ' aria-label="Categoria">' + opcoesCat('despesa', l.categoria) + '</select>' +
+          '<div data-info class="sub" style="font-size:12px;margin-top:4px">' + (!l.duplicado && l.fonte === 'historico' ? 'pelo histórico' : '') + '</div>' +
+          '<div data-regra hidden style="margin-top:6px"><input class="inp" data-padrao value="' + esc(l.padrao || '') + '" aria-label="Texto da regra" title="Compras que contêm este texto recebem esta categoria" style="height:32px;font-size:12px"></div></td>' +
         '<td class="dir">' + valorCelula(l) + '</td></tr>').join('') +
       '</tbody></table></div>' +
       '<label class="check" style="margin:16px 0;padding:12px 14px;background:var(--fundo);border-radius:10px"><input type="checkbox" id="f-lembrar" checked>' +
-        'Lembrar as categorias que eu escolher nas próximas faturas</label>' +
+        'Lembrar as categorias que eu escolher nas próximas faturas (o texto embaixo da categoria vira a regra; ajuste se quiser)</label>' +
       '<div class="acoes" style="justify-content:flex-end"><button class="btn" id="f-cancelar">Descartar</button>' +
         '<button class="btn primario" id="f-salvar"></button></div></section>';
     const contar = () => { const n = L.filter(l => l.incluir && !l.duplicado).length; const b = $('#f-salvar', el); b.textContent = 'Salvar ' + n + ' lançamento(s)'; b.disabled = !n; };
     $$('tr[data-i]', el).forEach(tr => {
       const l = L[Number(tr.dataset.i)];
       $('[data-inc]', tr).onchange = e => { l.incluir = e.target.checked; contar(); };
-      $('[data-cat]', tr).onchange = e => { l.categoria = e.target.value; e.target.classList.toggle('pendente', !l.categoria); tr.classList.toggle('marcada', !l.categoria); };
+      $('[data-padrao]', tr).oninput = e => { l.padrao = e.target.value; };
+      $('[data-cat]', tr).onchange = e => {
+        mudarCat(tr, l, e.target.value);
+        l.semRegra = false;
+        $('[data-regra]', tr).hidden = !l.categoria || l.categoria === l.sugerida;
+        // aplica aos parecidos ainda sem categoria (mesmo estabelecimento)
+        let n = 0;
+        if (l.categoria) $$('tr[data-i]', el).forEach(tr2 => {
+          const l2 = L[Number(tr2.dataset.i)];
+          if (l2 === l || l2.duplicado || l2.categoria || l2.chave !== l.chave) return;
+          mudarCat(tr2, l2, l.categoria); l2.semRegra = true; n++;
+          $('[data-cat]', tr2).value = l.categoria; $('[data-info]', tr2).textContent = 'igual à compra parecida';
+        });
+        if (n) toast('Aplicado também a ' + n + ' compra(s) parecida(s).');
+      };
     });
+    function mudarCat(tr, l, cat) {
+      l.categoria = cat;
+      $('[data-cat]', tr).classList.toggle('pendente', !cat); tr.classList.toggle('marcada', !cat);
+      $('[data-info]', tr).textContent = '';
+    }
     contar();
     $('#f-cancelar', el).onclick = () => abaFatura(el);
     $('#f-salvar', el).onclick = async () => {
